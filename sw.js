@@ -1,4 +1,4 @@
-const C='financas-v4';
+const C='financas-v5';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(['./','index.html','manifest.json','apple-touch-icon.png'])).catch(()=>{}));});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>clients.claim())));
 // Sempre busca a versão mais nova na rede (sem cache do navegador); usa o cache só se estiver offline
