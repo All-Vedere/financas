@@ -53,7 +53,7 @@ header.top h1{font-size:28px;font-weight:800;letter-spacing:-.03em}
 .field>div{flex:1;min-width:0}
 .sec-lbl{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin:18px 2px 10px}
 .cats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.cat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 4px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--muted);transition:.15s}
+.cat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 4px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--muted)}
 .cat .e{font-size:22px}
 .cat{--c:var(--muted);border-color:color-mix(in srgb,var(--c) 35%,var(--line));color:var(--c)}
 .cat .e{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 16%,transparent)}
@@ -178,7 +178,7 @@ nav.tabs button.add.on{background:var(--accent);color:var(--accent-ink)}
     <header class="top"><h1>Extrato</h1>
       <div class="monthnav"><button data-mv="-1">‹</button><span class="mlabel"></span><button data-mv="1">›</button></div>
     </header>
-    <input class="search" id="q" placeholder="Buscar categoria ou valor" autocomplete="off">
+    <input class="search" id="q" placeholder="Buscar descrição, categoria ou valor" autocomplete="off">
     <div id="listHost"></div>
   </section>
 
@@ -251,6 +251,7 @@ function formHTML(p,d){
   return `
   <div class="amount-box"><label>Valor</label>
     <div class="amount-row"><span class="cur">R$</span><input id="${p}Valor" class="num" inputmode="decimal" placeholder="0,00" autocomplete="off" value="${d?String(d.valor.toFixed(2)).replace('.',','):''}"></div></div>
+  <div class="field"><span class="ic">✏️</span><div><span class="lbl">Descrição</span><input id="${p}Nome" placeholder="Ex.: Almoço, Gasolina, Cinema…" autocomplete="off" enterkeyhint="done" value="${d?esc(d.nome||''):''}"></div></div>
   <div class="field"><span class="ic">📅</span><div><span class="lbl">Data</span><input id="${p}Data" type="date" value="${d?d.data:todayStr()}"></div></div>
   <div class="sec-lbl">Categoria</div>
   <div class="cats" id="${p}Cats">${db.categorias.map(c=>`<button class="cat${d&&d.cat===c.id?' sel':''}" data-c="${c.id}" style="--c:${c.cor}"><span class="e">${c.emoji}</span>${esc(c.nome)}</button>`).join('')}</div>`;
@@ -264,9 +265,11 @@ function readForm(p){
   const data=$('#'+p+'Data').value;
   const sel=$('#'+p+'Cats').querySelector('.sel');
   if(!(valor>0)){toast('Informe o valor');$('#'+p+'Valor').focus();return null;}
+  const nome=$('#'+p+'Nome').value.trim();
+  if(!nome){toast('Informe a descrição');$('#'+p+'Nome').focus();return null;}
   if(!data){toast('Informe a data');return null;}
   if(!sel){toast('Escolha a categoria');return null;}
-  return {valor,data,cat:sel.dataset.c};
+  return {valor,nome,data,cat:sel.dataset.c};
 }
 function renderAdd(){
   $('#formHost').innerHTML=formHTML('f')+`<button class="btn-main" id="saveBtn">Salvar despesa</button>`;
@@ -274,7 +277,7 @@ function renderAdd(){
   $('#saveBtn').onclick=()=>{
     const r=readForm('f');if(!r)return;
     db.despesas.push({id:uid(),...r,criado:Date.now()});save();
-    toast('✓ '+BRL(r.valor)+' em '+catById(r.cat).nome);
+    toast('✓ '+BRL(r.valor)+' · '+(r.nome||catById(r.cat).nome));
     renderAdd();refreshAll();
   };
   updateStrip();
@@ -328,14 +331,14 @@ function renderSum(){
 function renderList(){
   const q=$('#q').value.trim().toLowerCase();
   let mes=db.despesas.filter(d=>ymOf(d.data)===curYM);
-  if(q)mes=mes.filter(d=>catById(d.cat).nome.toLowerCase().includes(q)||BRL(d.valor).includes(q));
+  if(q)mes=mes.filter(d=>(d.nome||'').toLowerCase().includes(q)||catById(d.cat).nome.toLowerCase().includes(q)||BRL(d.valor).includes(q));
   mes.sort((a,b)=>b.data.localeCompare(a.data)||(b.criado||0)-(a.criado||0));
   if(!mes.length){$('#listHost').innerHTML=`<div class="empty"><span class="e">🧾</span>${q?'Nada encontrado.':'Nenhuma despesa em '+ymLabel(curYM)+'.'}</div>`;return;}
   const g={};mes.forEach(d=>(g[d.data]=g[d.data]||[]).push(d));
   $('#listHost').innerHTML=Object.entries(g).map(([dia,arr])=>`
     <div class="day"><div class="day-h"><span>${fmtDia(dia)}</span><span class="num">${BRL(sum(arr))}</span></div>
     ${arr.map(d=>{const c=catById(d.cat);return `<div class="tx" data-id="${d.id}"><div class="e" style="background:${tint(c.cor,.16)}">${c.emoji}</div>
-      <div class="mid"><div class="loc">${esc(c.nome)}</div></div>
+      <div class="mid"><div class="loc">${esc(d.nome||c.nome)}</div>${d.nome?`<div class="ct">${esc(c.nome)}</div>`:''}</div>
       <div class="val num">${BRL(d.valor)}</div></div>`}).join('')}</div>`).join('');
   $$('#listHost .tx').forEach(el=>el.onclick=()=>openEdit(el.dataset.id));
 }
@@ -376,7 +379,7 @@ function download(name,content,type){
   const blob=new Blob([content],{type});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
 }
 $('#expCsv').onclick=()=>{
-  const rows=[['Data','Categoria','Valor']].concat([...db.despesas].sort((a,b)=>a.data.localeCompare(b.data)).map(d=>[d.data.split('-').reverse().join('/'),catById(d.cat).nome,d.valor.toFixed(2).replace('.',',')]));
+  const rows=[['Data','Descrição','Categoria','Valor']].concat([...db.despesas].sort((a,b)=>a.data.localeCompare(b.data)).map(d=>[d.data.split('-').reverse().join('/'),d.nome||'',catById(d.cat).nome,d.valor.toFixed(2).replace('.',',')]));
   download('despesas-'+todayStr()+'.csv','﻿'+rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(';')).join('\n'),'text/csv');
 };
 $('#expJson').onclick=()=>download('financas-backup-'+todayStr()+'.json',JSON.stringify(db,null,1),'application/json');
@@ -407,7 +410,7 @@ function resumoWidget(){
   const byCat={};mes.forEach(d=>byCat[d.cat]=(byCat[d.cat]||0)+d.valor);
   return {atualizado:new Date().toISOString(),mes:ym,totalMes:sum(mes),totalHoje:sum(db.despesas.filter(d=>d.data===t)),
     categorias:Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([id,v])=>({nome:catById(id).nome,emoji:catById(id).emoji,valor:Math.round(v*100)/100})),
-    ultimos:[...db.despesas].sort((a,b)=>b.data.localeCompare(a.data)||(b.criado||0)-(a.criado||0)).slice(0,3).map(d=>({categoria:catById(d.cat).nome,valor:d.valor,data:d.data}))};
+    ultimos:[...db.despesas].sort((a,b)=>b.data.localeCompare(a.data)||(b.criado||0)-(a.criado||0)).slice(0,3).map(d=>({nome:d.nome||'',categoria:catById(d.cat).nome,valor:d.valor,data:d.data}))};
 }
 window.resumoWidget=resumoWidget;
 
