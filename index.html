@@ -170,6 +170,13 @@ nav.tabs button.add.on{background:var(--accent);color:var(--accent-ink)}
 .saldo-row:last-child{border:0;font-weight:700;font-size:17px;padding-top:12px}
 .saldo-row span:first-child{color:var(--muted)}
 .saldo-row:last-child span:first-child{color:var(--text)}
+.parc{display:flex;align-items:center;gap:12px}
+.parc .stp{display:flex;align-items:center;background:var(--card2);border-radius:12px}
+.parc .stp button{width:38px;height:38px;font-size:20px;font-weight:600;color:#2F7DB5}
+.parc .stp b{min-width:44px;text-align:center;font-size:16px}
+.parc .hint{flex:1;text-align:right;font-size:13.5px;color:var(--muted)}
+.parc .hint b{color:var(--text)}
+.badge{display:inline-block;font-size:11px;font-weight:700;color:#2F7DB5;background:var(--soft);border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:2px}
 .toast{position:fixed;left:50%;top:calc(var(--safe-t) + 12px);transform:translate(-50%,-80px);background:var(--accent);color:var(--accent-ink);font-weight:700;padding:11px 18px;border-radius:999px;z-index:30;transition:transform .3s;font-size:14px;white-space:nowrap}
 .toast.on{transform:translate(-50%,0)}
 </style>
@@ -284,10 +291,16 @@ function formHTML(p,d){
     <div class="amount-row"><span class="cur">R$</span><input id="${p}Valor" class="num" inputmode="decimal" placeholder="0,00" autocomplete="off" value="${d?String(d.valor.toFixed(2)).replace('.',','):''}"></div></div>
   <div class="field"><span class="ic">✏️</span><div><span class="lbl">Descrição</span><input id="${p}Nome" placeholder="Ex.: Almoço, Gasolina, Cinema…" autocomplete="off" enterkeyhint="done" value="${d?esc(d.nome||''):''}"></div></div>
   <div class="field"><span class="ic">📅</span><div><span class="lbl">Data</span><input id="${p}Data" type="date" value="${d?d.data:todayStr()}"></div></div>
+  ${p==='f'?`<div class="field"><span class="ic">💳</span><div><span class="lbl">Parcelas</span><div class="parc"><div class="stp"><button type="button" id="pMinus">−</button><b class="num" id="pN">1x</b><button type="button" id="pPlus">+</button></div><span class="hint" id="pHint">À vista</span></div></div></div>`:''}
   <div class="sec-lbl">Categoria</div>
   <div class="cats" id="${p}Cats">${db.categorias.map(c=>`<button class="cat${d&&d.cat===c.id?' sel':''}" data-c="${c.id}" style="--c:${c.cor}"><span class="e">${c.emoji}</span>${esc(c.nome)}</button>`).join('')}</div>`;
 }
+let parcN=1;
+function updParc(){const n=parcN,v=parseValor($('#fValor').value);$('#pN').textContent=n+'x';
+  $('#pHint').innerHTML=n===1?'À vista':(v>0?`${n}x de <b class="num">${BRL(Math.round(v/n*100)/100)}</b>`:`em ${n} meses`);}
+function addMonths(ds,k){const[y,m,d]=ds.split('-').map(Number);const t=new Date(y,m-1+k,1);const last=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(Math.min(d,last));}
 function bindForm(p){
+  if(p==='f'){parcN=1;$('#pMinus').onclick=()=>{parcN=Math.max(1,parcN-1);updParc();};$('#pPlus').onclick=()=>{parcN=Math.min(48,parcN+1);updParc();};$('#fValor').addEventListener('input',updParc);}
   const cats=$('#'+p+'Cats');
   cats.onclick=e=>{const b=e.target.closest('.cat');if(!b)return;cats.querySelectorAll('.cat').forEach(x=>x.classList.toggle('sel',x===b));};
 }
@@ -307,8 +320,15 @@ function renderAdd(){
   bindForm('f');
   $('#saveBtn').onclick=()=>{
     const r=readForm('f');if(!r)return;
-    db.despesas.push({id:uid(),...r,criado:Date.now()});save();
-    toast('✓ '+BRL(r.valor)+' · '+(r.nome||catById(r.cat).nome));
+    const n=parcN;
+    if(n>1){
+      const cents=Math.round(r.valor*100),base=Math.floor(cents/n),resto=cents-base*n,grupo=uid(),agora=Date.now();
+      for(let i=0;i<n;i++)db.despesas.push({id:uid(),...r,valor:(base+(i<resto?1:0))/100,data:addMonths(r.data,i),parcela:{i:i+1,n,grupo,total:r.valor},criado:agora+i});
+      save();toast('✓ '+n+'x de '+BRL(base/100)+' · '+r.nome);
+    }else{
+      db.despesas.push({id:uid(),...r,criado:Date.now()});save();
+      toast('✓ '+BRL(r.valor)+' · '+(r.nome||catById(r.cat).nome));
+    }
     renderAdd();refreshAll();
   };
   updateStrip();
@@ -369,18 +389,19 @@ function renderList(){
   $('#listHost').innerHTML=Object.entries(g).map(([dia,arr])=>`
     <div class="day"><div class="day-h"><span>${fmtDia(dia)}</span><span class="num">${BRL(sum(arr))}</span></div>
     ${arr.map(d=>{const c=catById(d.cat);return `<div class="tx" data-id="${d.id}"><div class="e" style="background:${tint(c.cor,.16)}">${c.emoji}</div>
-      <div class="mid"><div class="loc">${esc(d.nome||c.nome)}</div>${d.nome?`<div class="ct">${esc(c.nome)}</div>`:''}</div>
+      <div class="mid"><div class="loc">${esc(d.nome||c.nome)}${d.parcela?`<span class="badge">${d.parcela.i}/${d.parcela.n}</span>`:''}</div>${d.nome?`<div class="ct">${esc(c.nome)}</div>`:''}</div>
       <div class="val num">${BRL(d.valor)}</div></div>`}).join('')}</div>`).join('');
   $$('#listHost .tx').forEach(el=>el.onclick=()=>openEdit(el.dataset.id));
 }
 function openEdit(id){
   const d=db.despesas.find(x=>x.id===id);if(!d)return;
-  $('#editHost').innerHTML=formHTML('e',d)+`<button class="btn-main" id="eSave">Salvar alterações</button><button class="btn-ghost btn-del" id="eDel">Excluir despesa</button><button class="btn-ghost" id="eCancel">Cancelar</button>`;
+  $('#editHost').innerHTML=formHTML('e',d)+`<button class="btn-main" id="eSave">Salvar alterações</button><button class="btn-ghost btn-del" id="eDel">${d.parcela?'Excluir só esta parcela':'Excluir despesa'}</button>${d.parcela?`<button class="btn-ghost btn-del" id="eDelAll">Excluir todas as ${d.parcela.n} parcelas</button>`:''}<button class="btn-ghost" id="eCancel">Cancelar</button>`;
   bindForm('e');
-  $('#sheetTitle').textContent='Editar despesa';$('#sheetBg').classList.add('on');
+  $('#sheetTitle').textContent=d.parcela?`Editar parcela ${d.parcela.i}/${d.parcela.n}`:'Editar despesa';$('#sheetBg').classList.add('on');
   $('#eSave').onclick=()=>{const r=readForm('e');if(!r)return;Object.assign(d,r);save();closeEdit();toast('Despesa atualizada');refreshAll();};
   let armed=false;
   $('#eDel').onclick=e=>{if(!armed){armed=true;e.target.textContent='Toque de novo para excluir';return;}db.despesas=db.despesas.filter(x=>x.id!==id);save();closeEdit();toast('Despesa excluída');refreshAll();};
+  if(d.parcela){let armed2=false;$('#eDelAll').onclick=e=>{if(!armed2){armed2=true;e.target.textContent='Toque de novo para excluir todas';return;}const g=d.parcela.grupo;db.despesas=db.despesas.filter(x=>!(x.parcela&&x.parcela.grupo===g));save();closeEdit();toast('Parcelas excluídas');refreshAll();};}
   $('#eCancel').onclick=closeEdit;
 }
 function closeEdit(){$('#sheetBg').classList.remove('on');}
@@ -462,7 +483,7 @@ function download(name,content,type){
   const blob=new Blob([content],{type});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
 }
 $('#expCsv').onclick=()=>{
-  const rows=[['Data','Descrição','Categoria','Valor']].concat([...db.despesas].sort((a,b)=>a.data.localeCompare(b.data)).map(d=>[d.data.split('-').reverse().join('/'),d.nome||'',catById(d.cat).nome,d.valor.toFixed(2).replace('.',',')]));
+  const rows=[['Data','Descrição','Categoria','Parcela','Valor']].concat([...db.despesas].sort((a,b)=>a.data.localeCompare(b.data)).map(d=>[d.data.split('-').reverse().join('/'),d.nome||'',catById(d.cat).nome,d.parcela?d.parcela.i+'/'+d.parcela.n:'',d.valor.toFixed(2).replace('.',',')]));
   download('despesas-'+todayStr()+'.csv','﻿'+rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(';')).join('\n'),'text/csv');
 };
 $('#expJson').onclick=()=>download('financas-backup-'+todayStr()+'.json',JSON.stringify(db,null,1),'application/json');
