@@ -391,17 +391,14 @@ $('#sheetBg').addEventListener('click',e=>{if(e.target.id==='sheetBg')closeEdit(
 function recDoMes(){return db.receitas.filter(r=>ymOf(r.data)===curYM);}
 function renderRec(){
   const rec=recDoMes().sort((a,b)=>(a.recebida-b.recebida)||a.data.localeCompare(b.data));
-  const recebido=sum(rec.filter(r=>r.recebida)),total=sum(rec),previsto=total-recebido;
-  const pct=total?recebido/total*100:0;
+  const total=sum(rec);
   const item=r=>`<div class="rc${r.recebida?' ok':''}" data-id="${r.id}"><div class="ic">${r.recebida?'✅':'⏳'}</div>
     <div class="mid"><div class="nm">${esc(r.nome)}</div><div class="dt">${r.recebida?'Recebida em '+fmtDia(r.dataRec||r.data).toLowerCase():'Prevista para '+fmtDia(r.data).toLowerCase()}</div></div>
     <div><div class="val num">${BRL(r.valor)}</div>${r.recebida?'':`<button class="conf" data-conf="${r.id}">Confirmar</button>`}</div></div>`;
   const pend=rec.filter(r=>!r.recebida),ok=rec.filter(r=>r.recebida);
   $('#recHost').innerHTML=`
   <div class="rec-sum">
-    <div class="box full"><small>Previsto em ${ymLabel(curYM)}</small><b class="num">${BRL(total)}</b><div class="prog"><i style="width:${pct}%"></i></div></div>
-    <div class="box ok"><small>Recebido</small><b class="num">${BRL(recebido)}</b></div>
-    <div class="box"><small>A receber</small><b class="num">${BRL(previsto)}</b></div>
+    <div class="box full"><small>Total de receitas em ${ymLabel(curYM)}</small><b class="num">${BRL(total)}</b></div>
   </div>
   <button class="btn-new" id="newRec">+ Nova receita prevista</button>
   ${pend.length?`<div class="sec-lbl">A receber</div>${pend.map(item).join('')}`:''}
