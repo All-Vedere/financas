@@ -473,7 +473,7 @@ function renderRec(){
   const rec=recDoMes().sort((a,b)=>(a.recebida-b.recebida)||a.data.localeCompare(b.data));
   const total=sum(rec);
   const item=r=>`<div class="rc${r.recebida?' ok':''}" data-id="${r.id}"><div class="ic">${r.recebida?'✅':'⏳'}</div>
-    <div class="mid"><div class="nm">${esc(r.nome)}</div><div class="dt">${r.recebida?'Recebida em '+fmtDia(r.dataRec||r.data).toLowerCase():'Prevista para '+fmtDia(r.data).toLowerCase()}</div></div>
+    <div class="mid"><div class="nm">${esc(r.nome)}${r.parcela?`<span class="badge">${r.parcela.i}/${r.parcela.n}</span>`:''}</div><div class="dt">${r.recebida?'Recebida em '+fmtDia(r.dataRec||r.data).toLowerCase():'Prevista para '+fmtDia(r.data).toLowerCase()}</div></div>
     <div><div class="val num">${BRL(r.valor)}</div>${r.recebida?'':`<button class="conf" data-conf="${r.id}">Confirmar</button>`}</div></div>`;
   const pend=rec.filter(r=>!r.recebida),ok=rec.filter(r=>r.recebida);
   $('#recHost').innerHTML=`
@@ -494,27 +494,35 @@ function renderRec(){
 function openRec(id){
   const r=id?db.receitas.find(x=>x.id===id):null;
   const dataPadrao=curYM===ymOf(todayStr())?todayStr():curYM+'-01';
-  $('#sheetTitle').textContent=r?'Editar receita':'Nova receita';
+  $('#sheetTitle').textContent=r?(r.parcela?`Editar parcela ${r.parcela.i}/${r.parcela.n}`:'Editar receita'):'Nova receita';
   $('#editHost').innerHTML=`
   <div class="amount-box"><label>Valor</label><div class="amount-row"><span class="cur">R$</span><input id="rValor" class="num" inputmode="decimal" placeholder="0,00" autocomplete="off" value="${r?String(r.valor.toFixed(2)).replace('.',','):''}"></div></div>
   <div class="field"><span class="ic">✏️</span><div><span class="lbl">Descrição</span><input id="rNome" placeholder="Ex.: Salário, Comissão, Venda…" autocomplete="off" value="${r?esc(r.nome):''}"></div></div>
   <div class="field"><span class="ic">📅</span><div><span class="lbl">Data prevista</span><input id="rData" type="date" value="${r?r.data:dataPadrao}"></div></div>
+  ${r?'':`<div class="field"><span class="ic">🔁</span><div><span class="lbl">Parcelas</span><div class="parc"><div class="stp"><button type="button" id="rpMinus">−</button><b class="num" id="rpN">1x</b><button type="button" id="rpPlus">+</button></div><span class="hint" id="rpHint">Única</span></div></div></div>`}
   ${r&&r.recebida?`<div class="field"><span class="ic">✅</span><div><span class="lbl">Recebida em</span><input id="rDataRec" type="date" value="${r.dataRec||r.data}"></div></div>`:''}
   <button class="btn-main" id="rSave">${r?'Salvar alterações':'Salvar receita prevista'}</button>
   ${r?(r.recebida?`<button class="btn-ghost" id="rUndo">Marcar como não recebida</button>`:`<button class="btn-ghost" id="rConf" style="color:#1E9E6A;border-color:#BFE8D3">Confirmar recebimento</button>`):''}
-  ${r?`<button class="btn-ghost btn-del" id="rDel">Excluir receita</button>`:''}
+  ${r?`<button class="btn-ghost btn-del" id="rDel">${r.parcela?'Excluir só esta parcela':'Excluir receita'}</button>`:''}
+  ${r&&r.parcela?`<button class="btn-ghost btn-del" id="rDelAll">Excluir todas as ${r.parcela.n} parcelas</button>`:''}
   <button class="btn-ghost" id="rCancel">Cancelar</button>`;
   $('#sheetBg').classList.add('on');
+  let rN=1;
+  const updR=()=>{const v=parseValor($('#rValor').value);$('#rpN').textContent=rN+'x';$('#rpHint').innerHTML=rN===1?'Única':(v>0?`${rN}x de <b class="num">${BRL(Math.floor(v*100/rN)/100)}</b>`:`em ${rN} meses`);};
+  if(!r){$('#rpMinus').onclick=()=>{rN=Math.max(1,rN-1);updR();};$('#rpPlus').onclick=()=>{rN=Math.min(48,rN+1);updR();};$('#rValor').addEventListener('input',updR);}
   const read=()=>{const valor=parseValor($('#rValor').value),nome=$('#rNome').value.trim(),data=$('#rData').value;
     if(!(valor>0)){toast('Informe o valor');return null;}if(!nome){toast('Informe a descrição');return null;}if(!data){toast('Informe a data');return null;}
     return {valor,nome,data};};
   $('#rSave').onclick=()=>{const v=read();if(!v)return;
     if(r){Object.assign(r,v);if(r.recebida&&$('#rDataRec'))r.dataRec=$('#rDataRec').value||r.data;}
+    else if(rN>1){const cents=Math.round(v.valor*100),base=Math.floor(cents/rN),resto=cents-base*rN,grupo=uid(),agora=Date.now();
+      for(let i=0;i<rN;i++)db.receitas.push({id:uid(),...v,valor:(base+(i<resto?1:0))/100,data:addMonths(v.data,i),parcela:{i:i+1,n:rN,grupo,total:v.valor},recebida:false,criado:agora+i});}
     else db.receitas.push({id:uid(),...v,recebida:false,criado:Date.now()});
-    save();closeEdit();toast(r?'Receita atualizada':'Receita prevista salva');refreshAll();};
+    save();closeEdit();toast(r?'Receita atualizada':(rN>1?rN+' parcelas previstas salvas':'Receita prevista salva'));refreshAll();};
   if(r&&$('#rConf'))$('#rConf').onclick=()=>{const v=read();if(!v)return;Object.assign(r,v,{recebida:true,dataRec:todayStr()});save();closeEdit();toast('✓ '+BRL(r.valor)+' recebido');refreshAll();};
   if(r&&$('#rUndo'))$('#rUndo').onclick=()=>{r.recebida=false;delete r.dataRec;save();closeEdit();refreshAll();};
   if(r){let armed=false;$('#rDel').onclick=e=>{if(!armed){armed=true;e.target.textContent='Toque de novo para excluir';return;}db.receitas=db.receitas.filter(x=>x.id!==r.id);save();closeEdit();toast('Receita excluída');refreshAll();};}
+  if(r&&r.parcela){let a2=false;$('#rDelAll').onclick=e=>{if(!a2){a2=true;e.target.textContent='Toque de novo para excluir todas';return;}const g=r.parcela.grupo;db.receitas=db.receitas.filter(x=>!(x.parcela&&x.parcela.grupo===g));save();closeEdit();toast('Parcelas excluídas');refreshAll();};}
   $('#rCancel').onclick=closeEdit;
 }
 
