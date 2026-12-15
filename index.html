@@ -177,6 +177,19 @@ nav.tabs button.add.on{background:var(--accent);color:var(--accent-ink)}
 .parc .hint{flex:1;text-align:right;font-size:13.5px;color:var(--muted)}
 .parc .hint b{color:var(--text)}
 .badge{display:inline-block;font-size:11px;font-weight:700;color:#2F7DB5;background:var(--soft);border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:2px}
+.pays{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pay{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:11px 4px;font-size:13.5px;font-weight:600;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:3px}
+.pay .e{font-size:18px}
+.pay.sel{background:var(--soft);border-color:var(--accent);color:var(--accent-ink)}
+.pay[data-pg="pendente"].sel{background:#FFF1D6;border-color:#F2B84B;color:#7A4B00}
+.pend{background:#FFF7E6;border:1.5px solid #F6CF7E;border-radius:20px;padding:14px 14px 6px;margin:6px 0 4px}
+.pend-h{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:800;color:#8A5600;text-transform:uppercase;letter-spacing:.08em;margin-bottom:10px}
+.pend-h .num{font-size:15px;letter-spacing:0}
+.pend .tx{border-radius:14px!important;margin-bottom:8px;border-color:#F3E2BC}
+.pend .due{font-size:12.5px;color:#8A5600;margin-top:1px}
+.pend .due.late{color:#D23B4E;font-weight:600}
+.pago{display:block;margin-top:6px;background:#F2B84B;color:#3D2600;font-weight:700;font-size:12.5px;padding:6px 12px;border-radius:999px;margin-left:auto}
+.ptag{font-size:12px;color:var(--muted)}
 .toast{position:fixed;left:50%;top:calc(var(--safe-t) + 12px);transform:translate(-50%,-80px);background:var(--accent);color:var(--accent-ink);font-weight:700;padding:11px 18px;border-radius:999px;z-index:30;transition:transform .3s;font-size:14px;white-space:nowrap}
 .toast.on{transform:translate(-50%,0)}
 </style>
@@ -262,6 +275,8 @@ const DEFAULT_CATS=[
   {id:'transporte',nome:'Transporte',emoji:'⛽',cor:'#22B3A0'},
   {id:'eventualidades',nome:'Eventualidades',emoji:'⚡',cor:'#EE5A6A'}
 ];
+const PAGTOS=[{id:'credito',nome:'Crédito',emoji:'💳'},{id:'pix',nome:'Pix',emoji:'⚡'},{id:'pendente',nome:'A pagar',emoji:'⏳'}];
+const pagById=id=>PAGTOS.find(x=>x.id===id);
 const PALETTE=['#F28C3C','#A57CF0','#22B3A0','#EE5A6A','#3D9BE9','#E8B526','#E86FB5','#6C7CF0','#8BBF3A','#C08A5A','#8E9AA8','#3FB8D8'];
 
 function load(){
@@ -297,6 +312,8 @@ function formHTML(p,d){
   <div class="field"><span class="ic">✏️</span><div><span class="lbl">Descrição</span><input id="${p}Nome" placeholder="Ex.: Almoço, Gasolina, Cinema…" autocomplete="off" enterkeyhint="done" value="${d?esc(d.nome||''):''}"></div></div>
   <div class="field"><span class="ic">📅</span><div><span class="lbl">Data</span><input id="${p}Data" type="date" value="${d?d.data:todayStr()}"></div></div>
   ${p==='f'?`<div class="field"><span class="ic">💳</span><div><span class="lbl">Parcelas</span><div class="parc"><div class="stp"><button type="button" id="pMinus">−</button><b class="num" id="pN">1x</b><button type="button" id="pPlus">+</button></div><span class="hint" id="pHint">À vista</span></div></div></div>`:''}
+  <div class="sec-lbl">Pagamento</div>
+  <div class="pays" id="${p}Pays">${PAGTOS.map(x=>`<button type="button" class="pay${(d?d.pagamento:'credito')===x.id?' sel':''}" data-pg="${x.id}"><span class="e">${x.emoji}</span>${x.nome}</button>`).join('')}</div>
   <div class="sec-lbl">Categoria</div>
   <div class="cats" id="${p}Cats">${db.categorias.map(c=>`<button class="cat${d&&d.cat===c.id?' sel':''}" data-c="${c.id}" style="--c:${c.cor}"><span class="e">${c.emoji}</span>${esc(c.nome)}</button>`).join('')}</div>`;
 }
@@ -306,6 +323,8 @@ function updParc(){const n=parcN,v=parseValor($('#fValor').value);$('#pN').textC
 function addMonths(ds,k){const[y,m,d]=ds.split('-').map(Number);const t=new Date(y,m-1+k,1);const last=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();return t.getFullYear()+'-'+pad(t.getMonth()+1)+'-'+pad(Math.min(d,last));}
 function bindForm(p){
   if(p==='f'){parcN=1;$('#pMinus').onclick=()=>{parcN=Math.max(1,parcN-1);updParc();};$('#pPlus').onclick=()=>{parcN=Math.min(48,parcN+1);updParc();};$('#fValor').addEventListener('input',updParc);}
+  const pays=$('#'+p+'Pays');
+  pays.onclick=e=>{const b=e.target.closest('.pay');if(!b)return;pays.querySelectorAll('.pay').forEach(x=>x.classList.toggle('sel',x===b));};
   const cats=$('#'+p+'Cats');
   cats.onclick=e=>{const b=e.target.closest('.cat');if(!b)return;cats.querySelectorAll('.cat').forEach(x=>x.classList.toggle('sel',x===b));};
 }
@@ -317,8 +336,10 @@ function readForm(p){
   const nome=$('#'+p+'Nome').value.trim();
   if(!nome){toast('Informe a descrição');$('#'+p+'Nome').focus();return null;}
   if(!data){toast('Informe a data');return null;}
+  const pg=$('#'+p+'Pays').querySelector('.sel');
+  if(!pg){toast('Escolha a forma de pagamento');return null;}
   if(!sel){toast('Escolha a categoria');return null;}
-  return {valor,nome,data,cat:sel.dataset.c};
+  return {valor,nome,data,pagamento:pg.dataset.pg,cat:sel.dataset.c};
 }
 function lancarDespesa(r,n){
   n=Math.max(1,Math.min(48,parseInt(n)||1));
@@ -386,17 +407,38 @@ function renderSum(){
 /* ========= Extrato ========= */
 function renderList(){
   const q=$('#q').value.trim().toLowerCase();
-  let mes=db.despesas.filter(d=>ymOf(d.data)===curYM);
-  if(q)mes=mes.filter(d=>(d.nome||'').toLowerCase().includes(q)||catById(d.cat).nome.toLowerCase().includes(q)||BRL(d.valor).includes(q));
+  const fim=curYM+'-31',hoje=todayStr();
+  const match=d=>!q||(d.nome||'').toLowerCase().includes(q)||catById(d.cat).nome.toLowerCase().includes(q)||BRL(d.valor).includes(q);
+  // a pagar: do mês selecionado + atrasados de meses anteriores
+  const pend=db.despesas.filter(d=>d.pagamento==='pendente'&&d.data<=fim&&match(d)).sort((a,b)=>a.data.localeCompare(b.data));
+  let mes=db.despesas.filter(d=>ymOf(d.data)===curYM&&d.pagamento!=='pendente'&&match(d));
   mes.sort((a,b)=>b.data.localeCompare(a.data)||(b.criado||0)-(a.criado||0));
-  if(!mes.length){$('#listHost').innerHTML=`<div class="empty"><span class="e">🧾</span>${q?'Nada encontrado.':'Nenhuma despesa em '+ymLabel(curYM)+'.'}</div>`;return;}
-  const g={};mes.forEach(d=>(g[d.data]=g[d.data]||[]).push(d));
-  $('#listHost').innerHTML=Object.entries(g).map(([dia,arr])=>`
-    <div class="day"><div class="day-h"><span>${fmtDia(dia)}</span><span class="num">${BRL(sum(arr))}</span></div>
-    ${arr.map(d=>{const c=catById(d.cat);return `<div class="tx" data-id="${d.id}"><div class="e" style="background:${tint(c.cor,.16)}">${c.emoji}</div>
-      <div class="mid"><div class="loc">${esc(d.nome||c.nome)}${d.parcela?`<span class="badge">${d.parcela.i}/${d.parcela.n}</span>`:''}</div>${d.nome?`<div class="ct">${esc(c.nome)}</div>`:''}</div>
-      <div class="val num">${BRL(d.valor)}</div></div>`}).join('')}</div>`).join('');
-  $$('#listHost .tx').forEach(el=>el.onclick=()=>openEdit(el.dataset.id));
+  const row=(d,extra='')=>{const c=catById(d.cat),pg=pagById(d.pagamento);return `<div class="tx" data-id="${d.id}"><div class="e" style="background:${tint(c.cor,.16)}">${c.emoji}</div>
+      <div class="mid"><div class="loc">${esc(d.nome||c.nome)}${d.parcela?`<span class="badge">${d.parcela.i}/${d.parcela.n}</span>`:''}</div>${extra||`<div class="ct">${esc(c.nome)}${pg&&pg.id!=='pendente'?` · <span class="ptag">${pg.emoji} ${pg.nome}</span>`:''}</div>`}</div>
+      <div><div class="val num">${BRL(d.valor)}</div>${d.pagamento==='pendente'?`<button class="pago" data-pago="${d.id}">Paguei</button>`:''}</div></div>`;};
+  let html='';
+  if(pend.length){
+    html+=`<div class="pend"><div class="pend-h"><span>⏳ A pagar · ${pend.length}</span><span class="num">${BRL(sum(pend))}</span></div>
+    ${pend.map(d=>{const late=d.data<hoje;return row(d,`<div class="due${late?' late':''}">${late?'Venceu ':'Vence '}${fmtDia(d.data).toLowerCase()} · ${esc(catById(d.cat).nome)}</div>`);}).join('')}</div>`;
+  }
+  if(mes.length){
+    const g={};mes.forEach(d=>(g[d.data]=g[d.data]||[]).push(d));
+    html+=Object.entries(g).map(([dia,arr])=>`<div class="day"><div class="day-h"><span>${fmtDia(dia)}</span><span class="num">${BRL(sum(arr))}</span></div>${arr.map(d=>row(d)).join('')}</div>`).join('');
+  }
+  if(!html)html=`<div class="empty"><span class="e">🧾</span>${q?'Nada encontrado.':'Nenhuma despesa em '+ymLabel(curYM)+'.'}</div>`;
+  $('#listHost').innerHTML=html;
+  $$('#listHost .tx').forEach(el=>el.onclick=e=>{const b=e.target.closest('[data-pago]');if(b){openPago(b.dataset.pago);return;}openEdit(el.dataset.id);});
+}
+function openPago(id){
+  const d=db.despesas.find(x=>x.id===id);if(!d)return;
+  $('#sheetTitle').textContent='Como foi pago?';
+  $('#editHost').innerHTML=`<p style="color:var(--muted);margin:-6px 0 14px">${esc(d.nome)} · <b class="num" style="color:var(--text)">${BRL(d.valor)}</b></p>
+    <button class="btn-main" data-p="pix" style="margin-top:0">⚡ Paguei no Pix</button>
+    <button class="btn-main" data-p="credito" style="margin-top:10px">💳 Paguei no crédito</button>
+    <button class="btn-ghost" id="pgCancel">Cancelar</button>`;
+  $('#sheetBg').classList.add('on');
+  $$('#editHost [data-p]').forEach(b=>b.onclick=()=>{d.pagamento=b.dataset.p;d.pagoEm=todayStr();save();closeEdit();toast('✓ '+d.nome+' pago');refreshAll();});
+  $('#pgCancel').onclick=closeEdit;
 }
 function openEdit(id){
   const d=db.despesas.find(x=>x.id===id);if(!d)return;
@@ -488,7 +530,7 @@ function download(name,content,type){
   const blob=new Blob([content],{type});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
 }
 $('#expCsv').onclick=()=>{
-  const rows=[['Data','Descrição','Categoria','Parcela','Valor']].concat([...db.despesas].sort((a,b)=>a.data.localeCompare(b.data)).map(d=>[d.data.split('-').reverse().join('/'),d.nome||'',catById(d.cat).nome,d.parcela?d.parcela.i+'/'+d.parcela.n:'',d.valor.toFixed(2).replace('.',',')]));
+  const rows=[['Data','Descrição','Categoria','Pagamento','Parcela','Valor']].concat([...db.despesas].sort((a,b)=>a.data.localeCompare(b.data)).map(d=>[d.data.split('-').reverse().join('/'),d.nome||'',catById(d.cat).nome,(pagById(d.pagamento)||{nome:''}).nome,d.parcela?d.parcela.i+'/'+d.parcela.n:'',d.valor.toFixed(2).replace('.',',')]));
   download('despesas-'+todayStr()+'.csv','﻿'+rows.map(r=>r.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(';')).join('\n'),'text/csv');
 };
 $('#expJson').onclick=()=>download('financas-backup-'+todayStr()+'.json',JSON.stringify(db,null,1),'application/json');
@@ -552,7 +594,7 @@ const Sync={
       for(const id of ids){const it=inbox[id];
         const valor=parseValor(it.valor);if(!(valor>0))continue;
         const cat=db.categorias.some(c=>c.id===it.cat)?it.cat:(db.categorias[0]||{}).id;
-        lancarDespesa({valor,nome:String(it.nome||'').trim()||'Lançamento',data:/^\d{4}-\d{2}-\d{2}$/.test(it.data)?it.data:todayStr(),cat},it.parcelas);
+        lancarDespesa({valor,nome:String(it.nome||'').trim()||'Lançamento',data:/^\d{4}-\d{2}-\d{2}$/.test(it.data)?it.data:todayStr(),pagamento:pagById(it.pagamento)?it.pagamento:'credito',cat},it.parcelas);
       }
       if(ids.length){save();await this._push();await Promise.all(ids.map(id=>fetch(this.base()+'/inbox/'+id+'.json',{method:'DELETE'})));
         toast(ids.length===1?'1 lançamento do widget':ids.length+' lançamentos do widget');mudou=true;}
