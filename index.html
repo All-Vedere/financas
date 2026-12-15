@@ -410,7 +410,7 @@ function renderList(){
   const fim=curYM+'-31',hoje=todayStr();
   const match=d=>!q||(d.nome||'').toLowerCase().includes(q)||catById(d.cat).nome.toLowerCase().includes(q)||BRL(d.valor).includes(q);
   // a pagar: do mês selecionado + atrasados de meses anteriores
-  const pend=db.despesas.filter(d=>d.pagamento==='pendente'&&d.data<=fim&&match(d)).sort((a,b)=>a.data.localeCompare(b.data));
+  const pend=db.despesas.filter(d=>d.pagamento==='pendente'&&(ymOf(d.data)===curYM||(d.data<curYM+'-01'&&d.data<hoje))&&match(d)).sort((a,b)=>a.data.localeCompare(b.data));
   let mes=db.despesas.filter(d=>ymOf(d.data)===curYM&&d.pagamento!=='pendente'&&match(d));
   mes.sort((a,b)=>b.data.localeCompare(a.data)||(b.criado||0)-(a.criado||0));
   const row=(d,extra='')=>{const c=catById(d.cat),pg=pagById(d.pagamento);return `<div class="tx" data-id="${d.id}"><div class="e" style="background:${tint(c.cor,.16)}">${c.emoji}</div>
@@ -445,7 +445,19 @@ function openEdit(id){
   $('#editHost').innerHTML=formHTML('e',d)+`<button class="btn-main" id="eSave">Salvar alterações</button><button class="btn-ghost btn-del" id="eDel">${d.parcela?'Excluir só esta parcela':'Excluir despesa'}</button>${d.parcela?`<button class="btn-ghost btn-del" id="eDelAll">Excluir todas as ${d.parcela.n} parcelas</button>`:''}<button class="btn-ghost" id="eCancel">Cancelar</button>`;
   bindForm('e');
   $('#sheetTitle').textContent=d.parcela?`Editar parcela ${d.parcela.i}/${d.parcela.n}`:'Editar despesa';$('#sheetBg').classList.add('on');
-  $('#eSave').onclick=()=>{const r=readForm('e');if(!r)return;Object.assign(d,r);save();closeEdit();toast('Despesa atualizada');refreshAll();};
+  $('#eSave').onclick=()=>{const r=readForm('e');if(!r)return;const antes=d.pagamento;Object.assign(d,r);save();
+    const seg=d.parcela?db.despesas.filter(x=>x.parcela&&x.parcela.grupo===d.parcela.grupo&&x.parcela.i>d.parcela.i&&x.pagamento!==d.pagamento):[];
+    if(antes!==d.pagamento&&seg.length){
+      const pg=pagById(d.pagamento);
+      $('#sheetTitle').textContent='Aplicar às próximas parcelas?';
+      $('#editHost').innerHTML=`<p style="color:var(--muted);margin:-6px 0 14px">Marcar também as parcelas ${d.parcela.i+1} a ${d.parcela.n} de <b style="color:var(--text)">${esc(d.nome)}</b> como <b style="color:var(--text)">${pg.emoji} ${pg.nome}</b>?</p>
+        <button class="btn-main" id="apTodas" style="margin-top:0">Sim, aplicar às seguintes</button>
+        <button class="btn-ghost" id="apSo">Só nesta parcela</button>`;
+      $('#apTodas').onclick=()=>{seg.forEach(x=>{x.pagamento=d.pagamento;});save();closeEdit();toast('Parcelas atualizadas');refreshAll();};
+      $('#apSo').onclick=()=>{closeEdit();toast('Despesa atualizada');refreshAll();};
+      return;
+    }
+    closeEdit();toast('Despesa atualizada');refreshAll();};
   let armed=false;
   $('#eDel').onclick=e=>{if(!armed){armed=true;e.target.textContent='Toque de novo para excluir';return;}db.despesas=db.despesas.filter(x=>x.id!==id);save();closeEdit();toast('Despesa excluída');refreshAll();};
   if(d.parcela){let armed2=false;$('#eDelAll').onclick=e=>{if(!armed2){armed2=true;e.target.textContent='Toque de novo para excluir todas';return;}const g=d.parcela.grupo;db.despesas=db.despesas.filter(x=>!(x.parcela&&x.parcela.grupo===g));save();closeEdit();toast('Parcelas excluídas');refreshAll();};}
