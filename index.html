@@ -226,6 +226,11 @@ nav.tabs button.add.on{background:var(--accent);color:var(--accent-ink)}
       <div class="addcat"><input class="emo" id="newEmo" placeholder="🏷️" maxlength="4"><input class="nm" id="newCat" placeholder="Nova categoria"><button id="addCatBtn">+</button></div>
       <div class="swatches" id="swatches"></div>
     </div>
+    <div class="card"><h3>Sincronização</h3>
+      <p id="syncStatus" style="font-size:14px;color:var(--muted);margin-bottom:10px">Desligada</p>
+      <div class="addcat" style="margin-top:0"><input class="nm" id="syncKey" placeholder="Código de sincronização" autocomplete="off" autocapitalize="off" spellcheck="false"><button id="syncBtn" style="font-size:15px">OK</button></div>
+      <p style="font-size:12px;color:var(--muted);margin-top:8px">Liga o app ao widget de lançamento. O código é o mesmo usado no widget.</p>
+    </div>
     <div class="card"><h3>Dados</h3>
       <button class="set-btn" id="expCsv">Exportar CSV<small>Abre no Excel / Google Sheets</small></button>
       <button class="set-btn" id="expJson">Fazer backup<small>Arquivo .json com tudo</small></button>
@@ -264,7 +269,7 @@ function load(){
   return {despesas:[],receitas:[],categorias:DEFAULT_CATS.slice()};
 }
 let db=load();
-function save(){try{localStorage.setItem(KEY,JSON.stringify(db));}catch(e){toast('Erro ao salvar');}}
+function save(){db.atualizado=Date.now();try{localStorage.setItem(KEY,JSON.stringify(db));}catch(e){toast('Erro ao salvar');}if(window.Sync)Sync.push();}
 
 /* ========= Utilidades ========= */
 const $=s=>document.querySelector(s);
@@ -315,20 +320,20 @@ function readForm(p){
   if(!sel){toast('Escolha a categoria');return null;}
   return {valor,nome,data,cat:sel.dataset.c};
 }
+function lancarDespesa(r,n){
+  n=Math.max(1,Math.min(48,parseInt(n)||1));
+  if(n>1){
+    const cents=Math.round(r.valor*100),base=Math.floor(cents/n),resto=cents-base*n,grupo=uid(),agora=Date.now();
+    for(let i=0;i<n;i++)db.despesas.push({id:uid(),...r,valor:(base+(i<resto?1:0))/100,data:addMonths(r.data,i),parcela:{i:i+1,n,grupo,total:r.valor},criado:agora+i});
+  }else db.despesas.push({id:uid(),...r,criado:Date.now()});
+}
 function renderAdd(){
   $('#formHost').innerHTML=formHTML('f')+`<button class="btn-main" id="saveBtn">Salvar despesa</button>`;
   bindForm('f');
   $('#saveBtn').onclick=()=>{
     const r=readForm('f');if(!r)return;
-    const n=parcN;
-    if(n>1){
-      const cents=Math.round(r.valor*100),base=Math.floor(cents/n),resto=cents-base*n,grupo=uid(),agora=Date.now();
-      for(let i=0;i<n;i++)db.despesas.push({id:uid(),...r,valor:(base+(i<resto?1:0))/100,data:addMonths(r.data,i),parcela:{i:i+1,n,grupo,total:r.valor},criado:agora+i});
-      save();toast('✓ '+n+'x de '+BRL(base/100)+' · '+r.nome);
-    }else{
-      db.despesas.push({id:uid(),...r,criado:Date.now()});save();
-      toast('✓ '+BRL(r.valor)+' · '+(r.nome||catById(r.cat).nome));
-    }
+    const n=parcN;lancarDespesa(r,n);save();
+    toast(n>1?'✓ '+n+'x de '+BRL(Math.floor(r.valor*100/n)/100)+' · '+r.nome:'✓ '+BRL(r.valor)+' · '+r.nome);
     renderAdd();refreshAll();
   };
   updateStrip();
@@ -518,7 +523,57 @@ function resumoWidget(){
 }
 window.resumoWidget=resumoWidget;
 
-renderAdd();refreshAll();
+
+/* ========= Sincronização (Firebase Realtime Database) ========= */
+const FB_URL='https://financas-alexandre-default-rtdb.firebaseio.com';
+const Sync={
+  key(){try{return localStorage.getItem('financas.syncKey')||'';}catch(e){return '';}},
+  base(){return FB_URL+'/u/'+encodeURIComponent(this.key());},
+  status(t){const el=$('#syncStatus');if(el)el.textContent=t;},
+  _t:null,_busy:false,
+  push(){if(!this.key())return;clearTimeout(this._t);this._t=setTimeout(()=>this._push(),400);},
+  async _push(){
+    try{const r=await fetch(this.base()+'/db.json',{method:'PUT',body:JSON.stringify(db)});if(!r.ok)throw r.status;
+      localStorage.removeItem('financas.pendente');this.status('✓ Sincronizado '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}));}
+    catch(e){try{localStorage.setItem('financas.pendente','1');}catch(_){}this.status('Sem conexão — envia quando voltar a internet');}
+  },
+  async pull(){
+    if(!this.key()||this._busy)return;this._busy=true;
+    try{
+      const r=await fetch(this.base()+'.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw r.status;
+      const remoto=await r.json()||{};
+      let mudou=false,pendente=false;try{pendente=!!localStorage.getItem('financas.pendente');}catch(_){}
+      const rdb=remoto.db;
+      if(rdb&&Array.isArray(rdb.despesas)&&!pendente&&(rdb.atualizado||0)>(db.atualizado||0)){
+        db={despesas:rdb.despesas||[],receitas:rdb.receitas||[],categorias:(rdb.categorias&&rdb.categorias.length)?rdb.categorias:DEFAULT_CATS.slice(),atualizado:rdb.atualizado};
+        try{localStorage.setItem(KEY,JSON.stringify(db));}catch(_){}mudou=true;
+      }
+      const inbox=remoto.inbox||{};const ids=Object.keys(inbox);
+      for(const id of ids){const it=inbox[id];
+        const valor=parseValor(it.valor);if(!(valor>0))continue;
+        const cat=db.categorias.some(c=>c.id===it.cat)?it.cat:(db.categorias[0]||{}).id;
+        lancarDespesa({valor,nome:String(it.nome||'').trim()||'Lançamento',data:/^\d{4}-\d{2}-\d{2}$/.test(it.data)?it.data:todayStr(),cat},it.parcelas);
+      }
+      if(ids.length){save();await this._push();await Promise.all(ids.map(id=>fetch(this.base()+'/inbox/'+id+'.json',{method:'DELETE'})));
+        toast(ids.length===1?'1 lançamento do widget':ids.length+' lançamentos do widget');mudou=true;}
+      else if(pendente||!rdb||(db.atualizado||0)>(rdb.atualizado||0))await this._push();
+      else this.status('✓ Sincronizado');
+      if(mudou){renderAdd();refreshAll();}
+    }catch(e){this.status('Sem conexão — usando dados do aparelho');}
+    finally{this._busy=false;}
+  }
+};
+window.Sync=Sync;
+$('#syncBtn').onclick=()=>{const k=$('#syncKey').value.trim();
+  if(k&&k.length<20){toast('Código inválido');return;}
+  try{k?localStorage.setItem('financas.syncKey',k):localStorage.removeItem('financas.syncKey');}catch(_){}
+  if(k){Sync.status('Conectando…');Sync.pull();toast('Sincronização ligada');}else{Sync.status('Desligada');toast('Sincronização desligada');}
+};
+if(Sync.key()){$('#syncKey').value=Sync.key();Sync.status('Conectando…');}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)Sync.pull();});
+window.addEventListener('online',()=>Sync.pull());
+
+renderAdd();refreshAll();Sync.pull();
 if('serviceWorker' in navigator){
   const tinha=!!navigator.serviceWorker.controller;let recarregou=false;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(tinha&&!recarregou){recarregou=true;location.reload();}});
